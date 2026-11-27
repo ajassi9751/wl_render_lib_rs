@@ -198,44 +198,43 @@ pub trait ImageAction {
 // Module for user facing public actions
 // I should make the imports better
 pub mod actions {
-    use super::{Angle, Argb, Pixels, ImageActionMut, ImageAction};
+    use super::{Angle, Argb, ImageAction, ImageActionMut, Pixels};
 
     #[derive(Debug, PartialEq, Clone)]
     pub struct RotationAction {
-        angle: Angle
+        angle: Angle,
     }
     impl RotationAction {
-        pub fn new (angle: Angle) -> Self {
-            Self {
-                angle: angle
-            }
+        pub fn new(angle: Angle) -> Self {
+            Self { angle: angle }
         }
     }
     impl ImageActionMut for RotationAction {
         fn apply(&self, data: &mut Vec<Argb>, height: Pixels, width: Pixels) {
             let src_data = data.clone();
-            
+
             let cx = width as f32 / 2.0;
             let cy = height as f32 / 2.0;
-    
+
             let theta = self.angle.as_radians() as f32;
             let cos_theta = theta.cos();
             let sin_theta = theta.sin();
-    
+
             for iy in 0..height {
                 let dy = iy as f32 - cy;
                 for ix in 0..width {
                     let dx = ix as f32 - cx;
-    
+
                     let sx = dx * cos_theta + dy * sin_theta + cx;
                     let sy = -dx * sin_theta + dy * cos_theta + cy;
-    
+
                     let target_idx = (iy * width + ix) as usize;
-    
+
                     let src_x = sx.round() as isize;
                     let src_y = sy.round() as isize;
-    
-                    if src_x >= 0 && src_x < width as isize && src_y >= 0 && src_y < height as isize {
+
+                    if src_x >= 0 && src_x < width as isize && src_y >= 0 && src_y < height as isize
+                    {
                         let src_idx = (src_y as usize * width as usize) + src_x as usize;
                         data[target_idx] = src_data[src_idx];
                     } else {
@@ -248,28 +247,29 @@ pub mod actions {
     impl ImageAction for RotationAction {
         fn get_data(&self, data: &Vec<Argb>, height: Pixels, width: Pixels) -> Vec<Argb> {
             let mut new_data = data.clone();
-            
+
             let cx = width as f32 / 2.0;
             let cy = height as f32 / 2.0;
-    
+
             let theta = self.angle.as_radians() as f32;
             let cos_theta = theta.cos();
             let sin_theta = theta.sin();
-    
+
             for iy in 0..height {
                 let dy = iy as f32 - cy;
                 for ix in 0..width {
                     let dx = ix as f32 - cx;
-    
+
                     let sx = dx * cos_theta + dy * sin_theta + cx;
                     let sy = -dx * sin_theta + dy * cos_theta + cy;
-    
+
                     let target_idx = (iy * width + ix) as usize;
-    
+
                     let src_x = sx.round() as isize;
                     let src_y = sy.round() as isize;
-    
-                    if src_x >= 0 && src_x < width as isize && src_y >= 0 && src_y < height as isize {
+
+                    if src_x >= 0 && src_x < width as isize && src_y >= 0 && src_y < height as isize
+                    {
                         let src_idx = (src_y as usize * width as usize) + src_x as usize;
                         new_data[target_idx] = data[src_idx];
                     } else {
@@ -281,15 +281,13 @@ pub mod actions {
         }
     }
 
-    #[derive(Debug, PartialEq, Clone)]
+    #[derive(Debug, PartialEq, Eq, Clone)] // Copy?
     pub struct CircleFilterAction {
-        radius: Pixels
+        radius: Pixels,
     }
     impl CircleFilterAction {
-        pub fn new (radius: Pixels) -> Self {
-            Self {
-                radius: radius
-            }
+        pub fn new(radius: Pixels) -> Self {
+            Self { radius: radius }
         }
     }
     impl ImageActionMut for CircleFilterAction {
@@ -297,10 +295,7 @@ pub mod actions {
             for outer in 0..height {
                 for inner in 0..width {
                     let target_idx = (outer * width + inner) as usize;
-                    if outer < height - self.radius * 2 {
-
-                    }
-
+                    if outer < height - self.radius * 2 {}
                 }
             }
         }
