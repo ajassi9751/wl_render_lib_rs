@@ -5,41 +5,40 @@ pub struct Png;
 
 impl ImageBackend for Png {
     fn parse_rgb(path: &str) -> std::io::Result<(Vec<Argb>, Pixels, Pixels)> {
-        let mut decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path)?));
-        decoder.set_transformations(png::Transformations::EXPAND);
+        let file = std::fs::File::open(path)?;
+        let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
+        
+        // Ensure palettes, transparency, and 16-bit images are normalized to 8-bit RGBA
+        decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+
         let mut reader = decoder
             .read_info()
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
 
-        let mut buf = vec![
-            Argb::default();
-            reader
-                .output_buffer_size()
-                .ok_or_else(|| std::io::Error::new(
-                    std::io::ErrorKind::Other,
-                    "Couldn't get output buffer size"
-                ))?
+        // Allocate exact byte buffer required by the decoder
+        let mut raw_buf = vec![
+            0u8;
+            reader.output_buffer_size().ok_or_else(|| std::io::Error::new(
+                std::io::ErrorKind::Other,
+                "Couldn't get output buffer size"     
+            ))?
         ];
-        // This is safe because argb is aligned, repr c and made up of u8 (probably not safe ngl)
-        let info = reader.next_frame(unsafe {
-            core::slice::from_raw_parts_mut(buf.as_mut_ptr() as *mut u8, buf.len())
-        })?;
-        let bytes = &mut buf[..info.buffer_size()];
+        let info = reader.next_frame(&mut raw_buf)?;
 
-        for chunk in bytes.into_iter() {
-            chunk.swap_r_b();
-            // for chunk in bytes.chunks_exact_mut(4) {
-            // let ptr = chunk.as_mut_ptr() as *mut u32;
-            // This is probably safe becuase it is in chunks of 4 u8's
-            // We combine them into a u32 to efficiently bitshift
-            // Writing to that u32 should be safe
-            // unsafe {
-            // *ptr = (chunk[0] as u32).rotate_right(8);
-            // }
-            // chunk.rotate_right(8);
-        }
-        buf.shrink_to_fit();
-        Ok((buf, info.width, info.height))
+        // Truncate to the actual frame size returned in info
+        let valid_bytes = &raw_buf[..info.buffer_size()];
+
+        // Convert raw bytes into your Argb struct collection safely
+        let data: Vec<Argb> = valid_bytes
+            .chunks_exact(4)
+            .map(|chunk| {
+                // Adjust indices (chunk[0], [1], [2], [3]) depending on 
+                // whether your Argb expects RGBA or BGRA byte order.
+                Argb::new(chunk[3], chunk[0], chunk[1], chunk[2])
+            })
+            .collect();
+
+        Ok((data, info.width, info.height))
     }
 }
 

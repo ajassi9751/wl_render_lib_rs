@@ -60,16 +60,28 @@ impl Image<Invalid> {
 impl Image<Valid> {
     // Might make this a standalone function and remove ptr from Image
     pub fn write_to_buffer(&mut self) {
-        for i in 0..(self.width * self.height) {
-            unsafe {
-                *self.ptr.get_mut().offset(i.try_into().expect(
-                    "Pointer offset failed due to the value not fitting into an isize", // Probably a good idea to panic from here because if you try to recover, you have corruption
-                )) = self.data[i as usize].as_precalculated_alpha();
-            }
+        // This copy is faster and uses SIMD
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                self.data.as_ptr() as *const u32,
+                self.ptr.get_mut(),
+                (self.width * self.height)
+                    .try_into()
+                    .expect("Memcopy failed due to size value not fitting into usize"),
+            );
         }
     }
-    pub fn apply_action(action: impl ImageAction) {
-        todo!()
+    pub fn apply_action(&mut self, action: impl ImageActionMut) {
+        action.apply(&mut self.data, self.height, self.width)
+    }
+    pub fn get_action_data(&mut self, action: impl ImageAction) -> Image<Valid> {
+        Image::<Valid> {
+            data: action.get_data(&self.data, self.height, self.width),
+            ptr: self.ptr.clone(),
+            width: self.width,
+            height: self.height,
+            state_marker: std::marker::PhantomData::<Valid>,
+        }
     }
     #[inline]
     pub fn get_height(&self) -> Pixels {
@@ -175,55 +187,120 @@ fn buffer_write_test() {
 //     Resize(u32),
 // }
 
+pub trait ImageActionMut {
+    fn apply(&self, data: &mut Vec<Argb>, height: Pixels, width: Pixels);
+}
+
 pub trait ImageAction {
-    fn apply (&self, data: &mut Vec<Argb>, height: Pixels, width: Pixels);
+    fn get_data(&self, data: &Vec<Argb>, height: Pixels, width: Pixels) -> Vec<Argb>;
 }
 
 // Module for user facing public actions
 // I should make the imports better
 pub mod actions {
+    use super::{Angle, Argb, Pixels, ImageActionMut, ImageAction};
+
     #[derive(Debug, PartialEq, Clone)]
     pub struct RotationAction {
-        angle: super::Angle
+        angle: Angle
     }
-    
-    impl super::ImageAction for RotationAction {
-        fn apply (&self, data: &mut Vec<super::Argb>, height: super::Pixels, width: super::Pixels) {
-            // Clone the original data so we can read from it while mutating `data` in-place
+    impl RotationAction {
+        pub fn new (angle: Angle) -> Self {
+            Self {
+                angle: angle
+            }
+        }
+    }
+    impl ImageActionMut for RotationAction {
+        fn apply(&self, data: &mut Vec<Argb>, height: Pixels, width: Pixels) {
             let src_data = data.clone();
             
-            // Find the center of the image
             let cx = width as f32 / 2.0;
             let cy = height as f32 / 2.0;
-
-            // Get angle in radians
+    
             let theta = self.angle.as_radians() as f32;
             let cos_theta = theta.cos();
             let sin_theta = theta.sin();
-
+    
             for iy in 0..height {
                 let dy = iy as f32 - cy;
                 for ix in 0..width {
                     let dx = ix as f32 - cx;
-
-                    // Inverse rotation formula to find source coordinates
+    
                     let sx = dx * cos_theta + dy * sin_theta + cx;
                     let sy = -dx * sin_theta + dy * cos_theta + cy;
-
+    
                     let target_idx = (iy * width + ix) as usize;
-
-                    // Check if source coordinates fall within the image bounds
-                    if sx >= 0.0 && sx < width as f32 && sy >= 0.0 && sy < height as f32 {
-                        // Nearest-neighbor sampling
-                        let src_x = sx.round() as usize;
-                        let src_y = sy.round() as usize;
-                        let src_idx = (src_y * width as usize) + src_x;
-                        
+    
+                    let src_x = sx.round() as isize;
+                    let src_y = sy.round() as isize;
+    
+                    if src_x >= 0 && src_x < width as isize && src_y >= 0 && src_y < height as isize {
+                        let src_idx = (src_y as usize * width as usize) + src_x as usize;
                         data[target_idx] = src_data[src_idx];
                     } else {
-                        // Out-of-bounds pixels become transparent (or background color)
-                        data[target_idx] = super::Argb::new(0, 0, 0, 0);
+                        data[target_idx] = Argb::new(0, 0, 0, 0);
                     }
+                }
+            }
+        }
+    }
+    impl ImageAction for RotationAction {
+        fn get_data(&self, data: &Vec<Argb>, height: Pixels, width: Pixels) -> Vec<Argb> {
+            let mut new_data = data.clone();
+            
+            let cx = width as f32 / 2.0;
+            let cy = height as f32 / 2.0;
+    
+            let theta = self.angle.as_radians() as f32;
+            let cos_theta = theta.cos();
+            let sin_theta = theta.sin();
+    
+            for iy in 0..height {
+                let dy = iy as f32 - cy;
+                for ix in 0..width {
+                    let dx = ix as f32 - cx;
+    
+                    let sx = dx * cos_theta + dy * sin_theta + cx;
+                    let sy = -dx * sin_theta + dy * cos_theta + cy;
+    
+                    let target_idx = (iy * width + ix) as usize;
+    
+                    let src_x = sx.round() as isize;
+                    let src_y = sy.round() as isize;
+    
+                    if src_x >= 0 && src_x < width as isize && src_y >= 0 && src_y < height as isize {
+                        let src_idx = (src_y as usize * width as usize) + src_x as usize;
+                        new_data[target_idx] = data[src_idx];
+                    } else {
+                        new_data[target_idx] = Argb::new(0, 0, 0, 0);
+                    }
+                }
+            }
+            new_data
+        }
+    }
+
+    #[derive(Debug, PartialEq, Clone)]
+    pub struct CircleFilterAction {
+        radius: Pixels
+    }
+    impl CircleFilterAction {
+        pub fn new (radius: Pixels) -> Self {
+            Self {
+                radius: radius
+            }
+        }
+    }
+    impl ImageActionMut for CircleFilterAction {
+        fn apply(&self, data: &mut Vec<Argb>, height: Pixels, width: Pixels) {
+            for outer in 0..height {
+                for inner in 0..width {
+                    let target_idx = (outer * width + inner) as usize;
+                    if outer < height - self.radius * 2 {
+
+                    }
+
                 }
             }
         }
