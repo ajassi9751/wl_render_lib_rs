@@ -294,10 +294,30 @@ pub mod actions {
         fn apply(&self, data: &mut Vec<Argb>, height: Pixels, width: Pixels) {
             for outer in 0..height {
                 for inner in 0..width {
-                    let target_idx = (outer * width + inner) as usize;
-                    if outer < height - self.radius * 2 {}
+                    let x = (inner as i32 - (width as i32 / 2)).abs() as u32;
+                    let y = (outer as i32 - (height as i32 / 2)).abs() as u32;
+                    if y * y + x * x > self.radius * self.radius {
+                        let target_idx = (outer * width + inner) as usize;
+                        data[target_idx] = Argb::new(0, 0, 0, 0);
+                    }
                 }
             }
+        }
+    }
+    impl ImageAction for CircleFilterAction {
+        fn get_data(&self, data: &Vec<Argb>, height: Pixels, width: Pixels) -> Vec<Argb> {
+            let mut new_data = data.clone();
+            for outer in 0..height {
+                for inner in 0..width {
+                    let x = (inner as i32 - (width as i32 / 2)).abs() as u32;
+                    let y = (outer as i32 - (height as i32 / 2)).abs() as u32;
+                    if y * y + x * x > self.radius * self.radius {
+                        let target_idx = (outer * width + inner) as usize;
+                        new_data[target_idx] = Argb::new(0, 0, 0, 0);
+                    }
+                }
+            }
+            new_data
         }
     }
 }
